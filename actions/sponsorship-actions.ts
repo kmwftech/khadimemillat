@@ -13,16 +13,32 @@ import { checkUserPermissions } from "@/lib/auth-utils";
 export async function submitSponsorshipRequest(formData: any) {
   try {
     const { userId } = await auth();
-    
-    if (!userId) {
-      throw new Error("Authentication required");
-    }
-
     await connectDB();
 
-    const user = await User.findOne({ clerkUserId: userId });
-    if (!user) {
-      throw new Error("User not found");
+    let submittedBy: string | undefined = undefined;
+    let submitterInfo = {
+      name: '',
+      email: '',
+      phone: ''
+    };
+
+    if (userId) {
+      const user = await User.findOne({ clerkUserId: userId });
+      submittedBy = user ? (user.clerkUserId || user._id.toString()) : userId;
+      submitterInfo = {
+        name: user?.name || formData.yourName || 'Registered User',
+        email: user?.email || formData.yourEmail || '',
+        phone: user?.phone || formData.yourPhone || ''
+      };
+    } else {
+      if (!formData.yourName || !formData.yourPhone) {
+        throw new Error("Your name and phone number are required");
+      }
+      submitterInfo = {
+        name: formData.yourName.trim(),
+        email: formData.yourEmail ? formData.yourEmail.trim() : '',
+        phone: formData.yourPhone.trim()
+      };
     }
 
     // Create sponsorship request
@@ -38,7 +54,8 @@ export async function submitSponsorshipRequest(formData: any) {
       basicRequest: {
         reasonForRequest: formData.reasonForRequest
       },
-      submittedBy: user._id,
+      submittedBy,
+      submitterInfo,
       status: 'pending'
     });
 

@@ -33,6 +33,11 @@ export interface ISponsorshipRequest extends Document {
   
   // Submission Details (Clerk user ID as string)
   submittedBy?: string; // Clerk user ID
+  submitterInfo?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
   
   // Management
   createdAt: Date;
@@ -119,6 +124,21 @@ const SponsorshipRequestSchema = new Schema<ISponsorshipRequest>({
   
   submittedBy: {
     type: String // Clerk user ID
+  },
+  
+  submitterInfo: {
+    name: {
+      type: String,
+      trim: true
+    },
+    email: {
+      type: String,
+      trim: true
+    },
+    phone: {
+      type: String,
+      trim: true
+    }
   },
   
   statusHistory: [{

@@ -1,9 +1,10 @@
 "use client";
 
-
+import { useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useUser } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,31 +15,72 @@ import {
   Send, 
   User, 
   FileText,
-  Phone
+  Phone,
+  UserCheck
 } from "lucide-react";
 
-// Very simple validation schema for sponsorship request
-const sponsorshipRequestSchema = z.object({
-  // Basic Personal Information
-  applicantName: z.string().min(2, "Name must be at least 2 characters"),
+// Dynamic schema builder: if user is not signed in, "Your Information" is required
+const createSponsorshipSchema = (isSignedIn: boolean) => z.object({
+  // Beneficiary Personal Information
+  applicantName: z.string().min(2, "Beneficiary name must be at least 2 characters"),
   fatherName: z.string().min(2, "Father's name must be at least 2 characters"),
   
-  // Contact Information
+  // Contact Information (Beneficiary)
   phone: z.string().min(10, "Please provide a valid phone number"),
   alternatePhone: z.string().optional(),
   
   // Address
   fullAddress: z.string().min(10, "Please provide complete address"),
   
-  // Simple Reason
-  reasonForRequest: z.string().min(10, "Please briefly explain why they need help")
+  // Reason for Request
+  reasonForRequest: z.string().min(10, "Please briefly explain why they need help"),
+
+  // Submitter's Information (Required when not logged in)
+  yourName: z.string().optional(),
+  yourPhone: z.string().optional(),
+  yourEmail: z.string().optional()
+}).superRefine((data, ctx) => {
+  if (!isSignedIn) {
+    if (!data.yourName || data.yourName.trim().length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["yourName"],
+        message: "Your full name is required (at least 2 characters)"
+      });
+    }
+    if (!data.yourPhone || data.yourPhone.trim().length < 10) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["yourPhone"],
+        message: "Your phone number is required (at least 10 digits)"
+      });
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (data.yourEmail && data.yourEmail.trim() && !emailRegex.test(data.yourEmail.trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["yourEmail"],
+        message: "Please enter a valid email address"
+      });
+    }
+  }
 });
 
-type SponsorshipRequestForm = z.infer<typeof sponsorshipRequestSchema>;
+type SponsorshipRequestFormValues = {
+  applicantName: string;
+  fatherName: string;
+  phone: string;
+  alternatePhone?: string;
+  fullAddress: string;
+  reasonForRequest: string;
+  yourName?: string;
+  yourPhone?: string;
+  yourEmail?: string;
+};
 
 interface SponsorshipRequestFormProps {
-  onSubmit?: (data: SponsorshipRequestForm) => Promise<void>;
-  initialData?: Partial<SponsorshipRequestForm>;
+  onSubmit?: (data: SponsorshipRequestFormValues) => Promise<void>;
+  initialData?: Partial<SponsorshipRequestFormValues>;
   isSubmitting?: boolean;
 }
 
@@ -47,8 +89,12 @@ export default function SponsorshipRequestForm({
   initialData, 
   isSubmitting = false 
 }: SponsorshipRequestFormProps) {
-  const form = useForm<SponsorshipRequestForm>({
-    resolver: zodResolver(sponsorshipRequestSchema),
+  const { isSignedIn, isLoaded, user } = useUser();
+
+  const schema = useMemo(() => createSponsorshipSchema(!!isSignedIn), [isSignedIn]);
+
+  const form = useForm<SponsorshipRequestFormValues>({
+    resolver: zodResolver(schema),
     defaultValues: {
       applicantName: "",
       fatherName: "",
@@ -56,15 +102,23 @@ export default function SponsorshipRequestForm({
       alternatePhone: "",
       fullAddress: "",
       reasonForRequest: "",
+      yourName: "",
+      yourPhone: "",
+      yourEmail: "",
       ...initialData
     }
   });
 
-  const handleSubmit = async (data: SponsorshipRequestForm) => {
+  const handleSubmit = async (data: SponsorshipRequestFormValues) => {
     try {
       if (onSubmit) {
-        await onSubmit(data);
-        // Success handling is done in the wrapper component
+        const payload: SponsorshipRequestFormValues = {
+          ...data,
+          yourName: data.yourName || user?.fullName || undefined,
+          yourEmail: data.yourEmail || user?.primaryEmailAddress?.emailAddress || undefined,
+          yourPhone: data.yourPhone || user?.primaryPhoneNumber?.phoneNumber || undefined,
+        };
+        await onSubmit(payload);
         form.reset();
       }
     } catch (error) {
@@ -87,15 +141,72 @@ export default function SponsorshipRequestForm({
         </CardHeader>
         <CardContent>
           <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
-            {/* Personal Information */}
+            {/* Submitter's Information - Required when user isn't logged in, else hidden */}
+            {isLoaded && !isSignedIn && (
+              <div className="space-y-4 p-4 rounded-xl border border-primary/20 bg-primary/5">
+                <div className="flex items-center gap-2 mb-2">
+                  <UserCheck className="w-4 h-4 text-primary" />
+                  <h3 className="font-medium text-foreground">Your Information</h3>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Please provide your contact information so our team can follow up with you regarding this request.
+                </p>
+
+                <div>
+                  <Label htmlFor="yourName">Your Full Name *</Label>
+                  <Input
+                    id="yourName"
+                    {...form.register("yourName")}
+                    placeholder="Enter your full name"
+                  />
+                  {form.formState.errors.yourName && (
+                    <p className="text-sm text-red-500 mt-1">
+                      {form.formState.errors.yourName.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="yourPhone">Your Phone Number *</Label>
+                  <Input
+                    id="yourPhone"
+                    type="tel"
+                    {...form.register("yourPhone")}
+                    placeholder="Enter your 10-digit mobile number"
+                  />
+                  {form.formState.errors.yourPhone && (
+                    <p className="text-sm text-red-500 mt-1">
+                      {form.formState.errors.yourPhone.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="yourEmail">Your Email Address (Optional)</Label>
+                  <Input
+                    id="yourEmail"
+                    type="email"
+                    {...form.register("yourEmail")}
+                    placeholder="name@example.com (optional)"
+                  />
+                  {form.formState.errors.yourEmail && (
+                    <p className="text-sm text-red-500 mt-1">
+                      {form.formState.errors.yourEmail.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Beneficiary Information */}
             <div className="space-y-4">
               <div className="flex items-center gap-2 mb-4">
                 <User className="w-4 h-4 text-primary" />
-                <h3 className="font-medium">Benificiari's Information</h3>
+                <h3 className="font-medium">Beneficiary's Information</h3>
               </div>
               
               <div>
-                <Label htmlFor="applicantName">Benificiary Full Name *</Label>
+                <Label htmlFor="applicantName">Beneficiary Full Name *</Label>
                 <Input
                   id="applicantName"
                   {...form.register("applicantName")}
@@ -123,11 +234,11 @@ export default function SponsorshipRequestForm({
               </div>
             </div>
 
-            {/* Contact Information */}
+            {/* Beneficiary Contact Information */}
             <div className="space-y-4">
               <div className="flex items-center gap-2 mb-4">
                 <Phone className="w-4 h-4 text-primary" />
-                <h3 className="font-medium">Contact Details</h3>
+                <h3 className="font-medium">Beneficiary Contact Details</h3>
               </div>
               
               <div>
@@ -135,7 +246,7 @@ export default function SponsorshipRequestForm({
                 <Input
                   id="phone"
                   {...form.register("phone")}
-                  placeholder="phone number"
+                  placeholder="Phone number"
                 />
                 {form.formState.errors.phone && (
                   <p className="text-sm text-red-500 mt-1">
@@ -180,7 +291,7 @@ export default function SponsorshipRequestForm({
               </div>
               
               <div>
-                <Label htmlFor="reasonForRequest">Please tell us about Benificiari's situation *</Label>
+                <Label htmlFor="reasonForRequest">Please tell us about the beneficiary's situation *</Label>
                 <Textarea
                   id="reasonForRequest"
                   {...form.register("reasonForRequest")}
@@ -199,7 +310,7 @@ export default function SponsorshipRequestForm({
             <div className="pt-4">
               <Button 
                 type="submit" 
-                disabled={isSubmitting}
+                disabled={isSubmitting || !isLoaded}
                 className="w-full"
               >
                 {isSubmitting ? (

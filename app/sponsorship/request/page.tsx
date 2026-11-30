@@ -1,6 +1,4 @@
 import { Metadata } from "next";
-import { auth } from "@clerk/nextjs/server";
-import { redirect } from "next/navigation";
 import SponsorshipRequestWrapper from "@/components/sponsorship/SponsorshipRequestWrapper";
 
 export const metadata: Metadata = {
@@ -8,13 +6,7 @@ export const metadata: Metadata = {
   description: "Submit your sponsorship request to Khadim-e-Millat Welfare Foundation"
 };
 
-export default async function SponsorshipRequestPage() {
-  const { userId } = await auth();
-  
-  if (!userId) {
-    redirect("/sign-in?redirect_url=/sponsorship/request");
-  }
-
+export default function SponsorshipRequestPage() {
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto py-8">

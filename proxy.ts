@@ -13,7 +13,8 @@ const isPublicRoute = createRouteMatcher([
     '/activities(.*)',
     '/programs',
     '/contribute',
-    '/sponsorship',
+    '/sponsorship(.*)',
+    '/sponsor(.*)',
     '/transparency',
     '/contact',
     '/thank-you(.*)',
@@ -21,6 +22,8 @@ const isPublicRoute = createRouteMatcher([
     '/donate(.*)',
     '/our-services(.*)',
     '/api/public(.*)',
+    '/api/sponsor(.*)',
+    '/api/sponsorship/request(.*)',
     '/api/receipts(.*)',
     '/api/upload/cloudinary(.*)',
     '/api/razorpay(.*)',
@@ -87,7 +90,13 @@ const protectedRoutes = [
         routeName: 'Dashboard'
     },
     {
-        matcher: createRouteMatcher(['/surveyor(.*)', '/api/sponsorship(.*)', '/api/sponsorship/survey/draft']),
+        matcher: createRouteMatcher([
+            '/surveyor(.*)',
+            '/api/sponsorship/survey(.*)',
+            '/api/sponsorship/upload-photos(.*)',
+            '/api/sponsorship/delete-photo(.*)',
+            '/api/sponsorship/requests(.*)'
+        ]),
         allowedRoles: ['admin', 'moderator', 'surveyor'],
         routeName: 'Dashboard'
     },

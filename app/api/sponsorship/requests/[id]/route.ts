@@ -106,8 +106,17 @@ export async function GET(
           email: submitter.emailAddresses?.[0]?.emailAddress
         };
       } catch (error) {
-        console.error('Error fetching submitter details:', error);
+        console.error('Error fetching submitter details from Clerk:', error);
       }
+    }
+
+    // Fallback to stored submitterInfo (for guest submissions or if Clerk lookup failed)
+    if (!submittedByDetails && sponsorshipRequest.submitterInfo?.name) {
+      submittedByDetails = {
+        _id: sponsorshipRequest.submittedBy || 'guest',
+        name: sponsorshipRequest.submitterInfo.name,
+        email: sponsorshipRequest.submitterInfo.email || sponsorshipRequest.submitterInfo.phone || 'N/A'
+      };
     }
 
     const responseData = {

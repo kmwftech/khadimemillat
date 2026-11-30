@@ -12,33 +12,79 @@ const createRequestSchema = z.object({
   phone: z.string().min(10, "Please provide a valid phone number"),
   alternatePhone: z.string().optional(),
   fullAddress: z.string().min(10, "Please provide complete address"),
-  reasonForRequest: z.string().min(10, "Please briefly explain why you need help")
+  reasonForRequest: z.string().min(10, "Please briefly explain why you need help"),
+  // Submitter information (required when unauthenticated)
+  yourName: z.string().optional(),
+  yourPhone: z.string().optional(),
+  yourEmail: z.string().optional()
 });
 
 export async function POST(request: NextRequest) {
   try {
     const { userId } = await auth();
-    
-    if (!userId) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 }
-      );
-    }
-
     await connectDB();
 
     // Parse and validate request body
     const body = await request.json();
     const validatedData = createRequestSchema.parse(body);
 
-    // Check if user exists
-    const user = await User.findOne({ clerkUserId: userId });
-    if (!user) {
-      return NextResponse.json(
-        { error: "User not found" },
-        { status: 404 }
-      );
+    let submittedBy: string | undefined = undefined;
+    let submitterInfo = {
+      name: '',
+      email: '',
+      phone: ''
+    };
+
+    if (userId) {
+      // Authenticated user
+      const user = await User.findOne({ clerkUserId: userId });
+      submittedBy = user ? (user.clerkUserId || user._id.toString()) : userId;
+      submitterInfo = {
+        name: user?.name || validatedData.yourName || 'Registered User',
+        email: user?.email || validatedData.yourEmail || '',
+        phone: user?.phone || validatedData.yourPhone || ''
+      };
+    } else {
+      // Unauthenticated / Guest user - require yourName, yourPhone, yourEmail
+      const validationErrors: Array<{ field: string; message: string }> = [];
+
+      if (!validatedData.yourName || validatedData.yourName.trim().length < 2) {
+        validationErrors.push({
+          field: 'yourName',
+          message: 'Your full name is required (at least 2 characters)'
+        });
+      }
+
+      if (!validatedData.yourPhone || validatedData.yourPhone.trim().length < 10) {
+        validationErrors.push({
+          field: 'yourPhone',
+          message: 'Your phone number is required (at least 10 digits)'
+        });
+      }
+
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (validatedData.yourEmail && validatedData.yourEmail.trim() && !emailRegex.test(validatedData.yourEmail.trim())) {
+        validationErrors.push({
+          field: 'yourEmail',
+          message: 'Please provide a valid email address'
+        });
+      }
+
+      if (validationErrors.length > 0) {
+        return NextResponse.json(
+          {
+            error: "Validation failed",
+            details: validationErrors
+          },
+          { status: 400 }
+        );
+      }
+
+      submitterInfo = {
+        name: validatedData.yourName!.trim(),
+        email: validatedData.yourEmail ? validatedData.yourEmail.trim() : '',
+        phone: validatedData.yourPhone!.trim()
+      };
     }
 
     // Create sponsorship request with simplified data
@@ -54,7 +100,8 @@ export async function POST(request: NextRequest) {
       basicRequest: {
         reasonForRequest: validatedData.reasonForRequest
       },
-      submittedBy: user._id,
+      submittedBy,
+      submitterInfo,
       status: 'pending'
     });
 
@@ -68,14 +115,15 @@ export async function POST(request: NextRequest) {
       
       await NotificationService.sendNotification({
         title: 'New Sponsorship Request',
-        message: `New sponsorship request from ${validatedData.applicantName}`,
+        message: `New sponsorship request for ${validatedData.applicantName}${submitterInfo.name ? ` (Submitted by: ${submitterInfo.name})` : ''}`,
         channels: ['web_push', 'email'],
         targetRoles: ['admin', 'moderator'],
-        sentBy: user._id.toString(),
+        sentBy: submittedBy || 'guest',
         metadata: {
           type: 'sponsorship_request',
           requestId: (savedRequest._id as any).toString(),
           applicantName: validatedData.applicantName,
+          submitterName: submitterInfo.name,
           url: `/admin/sponsorship`
         }
       });

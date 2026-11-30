@@ -1,7 +1,5 @@
 import { Metadata } from "next";
-import connectDB from "@/lib/db";
-import Category from "@/models/Category";
-import FamilyMember from "@/models/FamilyMember";
+import { getSponsorshipStats } from "@/lib/services/sponsorship-stats.service";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,49 +21,6 @@ export const metadata: Metadata = {
   description: "Make a difference by sponsoring families in need. Choose from various categories and help transform lives."
 };
 
-async function getSponsorshipData() {
-  await connectDB();
-
-  // Get active sponsorship categories
-  const categories = await Category.find({
-    type: 'sponsorship',
-    active: true
-  }).lean();
-
-  // Get available beneficiaries for each category
-  const categoriesWithBeneficiaries = await Promise.all(
-    categories.map(async (category: any) => {
-      const availableBeneficiaries = await FamilyMember.find({
-        'sponsorship.availableForSponsorship': true,
-        'sponsorship.category': category.slug,
-        'sponsorship.isSponsored': { $ne: true }
-      }).select('age relationship healthStatus hasDisability sponsorship').lean();
-
-      const sponsoredBeneficiaries = await FamilyMember.find({
-        'sponsorship.availableForSponsorship': true,
-        'sponsorship.category': category.slug,
-        'sponsorship.isSponsored': true
-      }).select('age relationship healthStatus hasDisability sponsorship').lean();
-
-      return {
-        _id: category._id,
-        slug: category.slug,
-        label: category.label,
-        description: category.description,
-        defaultMonthlyAmount: category.defaultMonthlyAmount,
-        availableBeneficiaries: availableBeneficiaries.length,
-        sponsoredBeneficiaries: sponsoredBeneficiaries.length,
-        totalBeneficiaries: availableBeneficiaries.length + sponsoredBeneficiaries.length
-      };
-    })
-  );
-
-  // Sort by available beneficiaries (descending order)
-  categoriesWithBeneficiaries.sort((a, b) => b.availableBeneficiaries - a.availableBeneficiaries);
-
-  return categoriesWithBeneficiaries;
-}
-
 const categoryIcons: Record<string, any> = {
   'child-education': GraduationCap,
   'widow-support': Heart,
@@ -78,7 +33,7 @@ const categoryIcons: Record<string, any> = {
 };
 
 export default async function SponsorPage() {
-  const categories = await getSponsorshipData();
+  const { categories } = await getSponsorshipStats();
 
   return (
     <div className="min-h-screen bg-background">
